@@ -1,6 +1,6 @@
 [package]
 name = "doit-gpui"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 # gpui-kit 1.0 的依赖链（zgvariant 等）要求 1.89+，
 # 且 gpui-macros 用到 trim_prefix（1.99 起稳定），故下限抬到 1.99。
