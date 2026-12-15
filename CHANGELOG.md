@@ -2,9 +2,15 @@
 
 ## [v0.3.0] - 2026-12-15
 
-### 新增
+### 修复
 
-- feat: 升级 gpui-kit 1.0.0 并修复 macOS 关窗崩溃
+- **macOS 关闭应用时崩溃**：带 Touch Bar 的 MacBook Pro 上，点关闭按钮、`Cmd+W` 或 `Cmd+Q` 退出时会弹 `EXC_BAD_INSTRUCTION (SIGILL)` 崩溃报告（栈含 `_NSTouchBarFinderObservation invalidate` → `removeObserver:forKeyPath:"nextResponder"`）。根因在 AppKit 与上游 `accesskit_macos 0.26.x` 的 KVO 注销时序（同 zed-industries/zed#64819），非本项目代码；现改为让窗口销毁走 AppKit 正常终止流程以规避该路径。
+
+### 优化
+
+- 升级 GPUI Kit `0.8.1 → 1.0.0`（底层 `gpui` 0.3.0）。组件 API 无缝兼容，仅窗口创建改为异步 `Task<Result<..>>`。
+- 移除手写 `gpui-pre-platform` 依赖（1.0 默认 features 已含 `gpui-pre`/`component`/`assets`）。
+- 构建工具链下限提升至 **Rust 1.99**（`gpui-macros` 用到 `str::trim_prefix`，该 API 自 1.99 稳定）。
 
 
 
