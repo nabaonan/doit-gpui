@@ -22,18 +22,17 @@
 
 | 路径 | 状态 |
 | --- | --- |
-| `/Users/nbn/WorkBuddy/安卓应用/doit-gpui` | 当前开发版（本目录）。Edition 2024、`gpui-kit 0.8.1`、`ureq`、`version 0.1.0`，**不是 git 仓库**，无 CI / 打包脚本 |
+| `/Users/nbn/WorkBuddy/安卓应用/doit-gpui` | 当前开发版（本目录）。Edition 2024、`gpui-kit 1.0.0`、`ureq`、`version 0.1.0`，**不是 git 仓库**，无 CI / 打包脚本 |
 | `/Users/nbn/workspace/github/doit-gpui` | 已发布仓库工作副本。有 `scripts/release.sh`、`.github/workflows/release.yml`、`packaging/macos`、`LICENSE`、`CHANGELOG.md`，远端当前 tag 已到 `v0.2.0` |
 
 当前约定：以本目录的新版源码为准，同步到已发布仓库后保留其 CI / 打包资产再发版。不要把两份代码当成同一工作树直接 `git push`。
 
 ## 2. 技术栈与入口
 
-- Rust 2024 edition，rust-version 1.85
-- `gpui-kit = 0.8.1`：单一依赖带入 GPUI / gpui-base / gpui-component / Lucide 图标；选 0.8 是为了本机缓存与 API 稳定
+- Rust 2024 edition，rust-version 1.99（gpui-kit 1.0 依赖链要求 1.89+，且 gpui-macros 用到 1.99 才稳定的 `str::trim_prefix`）
+- `gpui-kit = 1.0.0`：单一依赖带入 GPUI / gpui-base / gpui-component / Lucide 图标。1.0 起 `open_window` 返回 `Task<Result<..>>`（窗口创建异步化），需 `.detach_and_log_err(cx)`；默认 features 已含 `gpui-pre`+`component`+`assets`，无需再手写 `gpui-pre-platform`
 - `serde` / `serde_json` / `chrono` / `dirs`
 - `ureq 2.12` + `base64`：WebDAV 请求（同步阻塞，必须放后台线程池）
-- macOS target 显式依赖 `gpui-pre-platform 0.3.10` with `font-kit`
 - `[profile.release]`：`opt-level=3`、`lto="thin"`、`strip=true`
 - `lib + bin` 双入口：`src/main.rs` 只启动窗口，业务全在库 crate
 

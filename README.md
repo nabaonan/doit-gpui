@@ -14,7 +14,7 @@
 
 | 模块 | 内容 | 文件 |
 |---|---|---|
-| 工程与依赖 | Cargo 工程，gpui-kit 0.8.1（单一依赖带入 GPUI + base + component + Lucide 图标） | `Cargo.toml` |
+| 工程与依赖 | Cargo 工程，gpui-kit 1.0.0（单一依赖带入 GPUI + base + component + Lucide 图标） | `Cargo.toml` |
 | 设计系统 | doit 全部设计令牌（亮/暗双主题、优先级色、热力 5 档、圆角/尺寸）翻译为 Rust 常量 | `src/theme/palette.rs` |
 | 领域层 | Task/Category/Snapshot v2 数据契约（与手机/桌面端共用）；任务树构建、`recalcUp` 父子联动、今日可见性、墓碑删除 | `src/domain/types.rs`、`task_tree.rs` |
 | 日期工具 | 本地时区日界（与桌面端 `startOfDay` 一致）、月历网格、月份偏移、日期加减、**周一起始的自然周 / 自然月 / 自然年区间** | `src/domain/types.rs` |
@@ -42,7 +42,7 @@
 
 ## 构建与运行
 
-环境要求：Rust ≥ 1.85（本地实测 1.98.1）；macOS 需 `font-kit`（gpui-kit 已通过 platform 传递启用）。
+环境要求：Rust ≥ 1.99（本地实测 1.100.1）；macOS 需 `font-kit`（gpui-kit 已通过 platform 传递启用）。
 
 ```bash
 cargo build        # 首次编译依赖较多（约 8 分钟、790 个 crate），之后增量编译秒级
@@ -71,7 +71,7 @@ cargo test --offline  # 缓存完备时避免联网解析
 
 ## 技术选型要点
 
-- **GPUI Kit 0.8.1**：长桥开源、Zed GPUI 之上、Longbridge Pro 商用验证的组件库（Apache-2.0）。选 0.8 而非最新版 0.10，因本地已缓存且 API 稳定、可离线编译。
+- **GPUI Kit 1.0.0**：长桥开源、Zed GPUI 之上、Longbridge Pro 商用验证的组件库（Apache-2.0）。1.0 相对 0.8 的主要 API 变化：`open_window` 返回 `Task<Result<..>>`（需 `.detach_and_log_err(cx)`）、默认 features 已含 `gpui-pre`+`component`+`assets` 无需手写 `gpui-pre-platform`、依赖链要求 Rust ≥ 1.99。
 - **自绘色板而非组件库主题**：gpui-component 主题是 shadcn 固定字段，无法精确表达 doit 薄荷绿；因此定义 `DoitPalette` 全量 hex 令牌，render 时直接引用，保证与原型肉眼一致。
 - **热力图**：gpui-kit 图表无 Heatmap，用方格网格自绘（已实现）。
 - **数据契约优先**：领域层完全对齐 Snapshot v2，为后续与手机/桌面端 WebDAV 互通打基础。
@@ -84,6 +84,9 @@ cargo test --offline  # 缓存完备时避免联网解析
 3. **`#[test]` 宏冲突**。在 `use gpui_kit::*` / `use super::*` 的作用域里写 `#[test]` 会解析到 gpui 的 `test` 宏（而非内置测试宏），导致宏展开递归溢出甚至 SIGBUS。测试模块里改用精确导入（`use super::flatten;`），不要 `use super::*`。
 4. **闭包参数类型要显式标注**。`on_click(|_, _, cx| ...)` 中若先调用 `entity.read(cx)`（要 `&App`），`cx` 会被推断成 `&App`，随后 `entity.update(cx, ..)`（要 `&mut App`）就编译不过。写成 `|_, _, cx: &mut App| ...` 即可。
 5. **`gpui-kit` 的 `test-support` 特性在本机无法启用**：会引入 `gpui-fast` 并锁定 `taffy =0.15.0`，与 `gpui-pre` 的 `^0.15.0`（锁定 0.15.1）冲突，连锁引发 `unicode-properties` 冲突。无头 UI 断言需另寻方案。
+5b. **macOS 关窗崩溃（Touch Bar 机器）**。症状：点关闭按钮 / Cmd+W 后 `EXC_BAD_INSTRUCTION (SIGILL)`，栈含 `-[_NSTouchBarFinderObservation invalidate]` → `removeObserver:forKeyPath:"nextResponder"`。根因是 AppKit 对窗口响应链的 KVO + `accesskit_macos 0.26.x` 的 `Drop` 无条件 `object_setClass` 抹掉 KVO 子类 + gpui 在 run loop 内销毁窗口三者叠加（上游同源：zed-industries/zed#64819）。
+   ✅ 本仓库的处置：`AppView::new` 里两道拦截——`window.on_window_should_close` 里改走 `cx.quit()`（返回 `false` 拒绝常规关窗）+ `cx.on_app_quit` 里直接 `process::exit(0)`（绕开 `shutdown()` 的 `windows.clear()` 销毁窗口与 200ms 泵执行器窗口期）。
+   ⚠️ **升级到 gpui-kit 1.0 未能消除此问题**：实际承载窗口的 `gpui_platform_macos 0.3.0` 依赖约束写死 `accesskit_macos ^0.26.0`（`cargo tree -i` 可复核），依赖树里那份修好的 `0.27.3` 只属于未启用的 `gpui-fast` 后端。上游若把约束放宽到 `^0.27` 才可移除这两道拦截。
 6. **`items_center` / `justify_center` 必须配 `flex()`**。缺 `flex()` 时元素仍是 block 布局，`align-items`/`justify-content` 不生效——分类胶囊里的色点会跑到文字上方（曾出现的「颜色标识错位」即此因）。
 7. **下拉浮层用「根节点绝对定位 + 透明遮罩」实现**。菜单作为根 flex 的绝对定位子元素（`absolute().left()/right()/bottom()`），才能浮在滚动区之上且不被裁剪；配套一块 `absolute().inset_0()` 的透明遮罩（放在快速添加栏**之前**，保证触发器仍可点）用于「点外部关闭」。
 8. **热力图不要依赖 `aspect_square()`**：网格项在 Taffy 下高度可能塌陷。改用 flex 行 + `flex_1()` 单元格 + 固定高度（周/月 62px、年 8px），既保证可见又与原型 1fr 列一致。

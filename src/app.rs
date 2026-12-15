@@ -810,7 +810,58 @@ impl AppView {
             })
             .detach();
         });
-        Self { state, _subscriptions: vec![sub, sub2, sub3], toast_timer_seq: 0 }
+        // ---- macOS 退出崩溃修复 ----
+        //
+        // 症状（gpui-kit 0.8.x 时期）：点关闭按钮 / Cmd+W 后进程以
+        // EXC_BAD_INSTRUCTION(SIGILL) 崩溃，栈为
+        // -[_NSTouchBarFinderObservation invalidate] →
+        // removeObserver:forKeyPath:"nextResponder" → _crashOnException:。
+        //
+        // 根因是三方叠加（都不在本仓库）：
+        // 1. 带 Touch Bar 的机器上，AppKit 的 NSTouchBarFinder 会对窗口响应链做 KVO；
+        // 2. accesskit_macos 0.26.x 的 SubclassingAdapter::drop 无条件 object_setClass
+        //    还原视图类，把 KVO 生成的 NSKVONotifying_* 子类和观察一起抹掉；
+        // 3. gpui 的 MacWindow::drop 在 AppKit 的 run loop 内 close + autorelease 窗口与视图。
+        // 于是下一个 display cycle 里 AppKit 去注销观察者时视图已释放，抛 NSRangeException，
+        // AppKit 转成 SIGILL。上游同源问题见 zed-industries/zed#64819。
+        //
+        // 升级到 gpui-kit 1.0 后此问题**仍然存在**：实际承载窗口的
+        // gpui_platform_macos 0.3.0 依赖的仍是 accesskit_macos 0.26.3（旧实现）；
+        // 依赖树里另有一份修好的 0.27.3，但只属于未启用的 gpui-fast 后端，
+        // 帮不到默认的 gpui-pre 后端（cargo tree -i 可复核）。
+        //
+        // 所以下面两道保险都必须保留：
+        //
+        // 第一道：拦下「点关闭按钮 / Cmd+W」，不让 gpui 就地销毁窗口，改走
+        // -[NSApplication terminate:]。返回 false 即拒绝常规关窗。
+        #[cfg(target_os = "macos")]
+        window.on_window_should_close(cx, |_window, cx| {
+            cx.quit();
+            false
+        });
+
+        // 第二道：Cmd+Q / Dock 退出走 terminate: → App::shutdown()，而 shutdown()
+        // 会先 windows.clear() 销毁窗口，再泵 200ms 执行器；窗口一旦被销毁，
+        // 下一个 display cycle 仍会踩到那条注销路径。所以在 shutdown 开始阶段
+        // 直接结束进程，让 gpui 的窗口销毁流程根本不发生。
+        //
+        // 这里刻意不碰 cx：shutdown() 调回调时 App 已被可变借用，再经 cx 读写实体
+        // 会触发 double borrow。数据也不需要补写——每次编辑都已 save()
+        // （原子写 + sync_all + rename），未点「保存」的弹框输入本就不该落盘。
+        #[cfg(target_os = "macos")]
+        let sub4 = cx.on_app_quit(|_, _| {
+            // process::exit 不做栈展开，所以不存在借用未释放的问题。
+            std::process::exit(0);
+            #[allow(unreachable_code)]
+            async {}
+        });
+
+        #[cfg(target_os = "macos")]
+        let subs = vec![sub, sub2, sub3, sub4];
+        #[cfg(not(target_os = "macos"))]
+        let subs = vec![sub, sub2, sub3];
+
+        Self { state, _subscriptions: subs, toast_timer_seq: 0 }
     }
 }
 
